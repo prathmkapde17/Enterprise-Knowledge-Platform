@@ -1,0 +1,33 @@
+# Example Cloud Run WorkerPool manifest.
+# Replace placeholders and verify current schema/flags against official Cloud Run docs.
+apiVersion: run.googleapis.com/v1
+kind: WorkerPool
+metadata:
+  name: ekp-worker
+spec:
+  template:
+    spec:
+      serviceAccountName: ekp-worker@PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/ekp-images/enterprise-knowledge-rag:COMMIT_SHA
+          env:
+            - name: APP_ENV
+              value: production
+            - name: APP_ROLE
+              value: worker
+            - name: OBJECT_STORE_KIND
+              value: gcs
+            - name: GCS_BUCKET
+              value: PROJECT_ID-ekp-documents
+            - name: REDIS_URL
+              value: redis://REDIS_PRIVATE_IP:REDIS_PORT/0
+            - name: WORKER_CONCURRENCY
+              value: "1"
+            - name: TRACE_CONTENT_ENABLED
+              value: "false"
+          # Bind DATABASE_URL from Secret Manager. Bind LLM_API_KEY only when
+          # provider-backed processing is enabled. The worker does not need
+          # JWT_SECRET_KEY. Never put secret values in this manifest.
+      # Configure the worker pool to reach Cloud SQL and Memorystore using
+      # the approved VPC egress/network settings. Confirm exact schema/fields
+      # supported by the active gcloud CLI and Cloud Run API version.

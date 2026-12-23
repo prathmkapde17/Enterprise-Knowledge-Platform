@@ -1,0 +1,27 @@
+{
+  "dataset": "data/eval/v1.jsonl",
+  "split": "holdout",
+  "mode": "hybrid",
+  "embedding_provider": "hashing",
+  "aggregate": {
+    "total_cases": 26,
+    "answerable_cases": 17,
+    "unanswerable_cases": 9,
+    "recall_at_5": 1.0,
+    "precision_at_5": 0.2,
+    "mrr_at_10": 0.9118,
+    "ndcg_at_10": 0.9349,
+    "hit_rate_at_5": 1.0,
+    "citation_precision": 0.4706,
+    "citation_coverage": 0.5882,
+    "abstention_false_refusal_rate": 0.4118,
+    "abstention_false_accept_rate": 0.2222,
+    "cross_tenant_leaks": 0,
+    "acl_leaks": 0,
+    "invalid_citations": 0,
+    "latency_p50_ms": 12,
+    "latency_p95_ms": 17
+  },
+  "passed_gate": true,
+  "gate_failures": []
+}

@@ -1,0 +1,62 @@
+name: Deploy Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_sha:
+        description: "Immutable Git commit SHA (7-40 hex chars) to promote"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy-production:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      REPO: ${{ vars.GCP_ARTIFACT_REPO }}
+      IMAGE_NAME: enterprise-knowledge-rag
+      VPC: ${{ vars.GCP_VPC }}
+      SUBNET: ${{ vars.GCP_SUBNET }}
+      BUCKET: ${{ vars.GCP_BUCKET }}
+      REDIS_URL: ${{ vars.GCP_REDIS_URL }}
+      LLM_SECRET_NAME: ${{ vars.GCP_LLM_SECRET_NAME }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.image_sha }}
+
+      - id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Validate immutable SHA image exists in Artifact Registry
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPO}/${IMAGE_NAME}:${{ inputs.image_sha }}"
+          gcloud artifacts docker images describe "$IMAGE" >/dev/null
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Execute Cloud Run migration job
+        run: bash deploy/gcp/scripts/run_migrations.sh
+
+      - name: Deploy Cloud Run API and Worker Pool
+        run: bash deploy/gcp/scripts/deploy.sh
+
+      - name: Run production HTTPS smoke test
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          uv sync --frozen --no-dev
+          API_URL="$(gcloud run services describe "${API_SERVICE:-ekp-api}" --region="$REGION" --format='value(status.url)')"
+          uv run python scripts/smoke_test_deployment.py --base-url "$API_URL"

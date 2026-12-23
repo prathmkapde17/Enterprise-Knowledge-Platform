@@ -1,0 +1,9 @@
+# Non-secret example variables. Copy to terraform.tfvars (never commit real project secrets).
+project_id         = "your-nonprod-gcp-project-id"
+region             = "asia-south1"
+environment        = "staging"
+bucket_name        = "your-nonprod-gcp-project-id-ekp-documents"
+artifact_repo_name = "ekp-images"
+api_image          = "asia-south1-docker.pkg.dev/your-nonprod-gcp-project-id/ekp-images/enterprise-knowledge-rag:0000000"
+db_tier            = "db-custom-1-3840"
+redis_memory_gb    = 1

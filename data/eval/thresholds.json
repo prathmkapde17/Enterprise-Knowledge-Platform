@@ -1,0 +1,10 @@
+{
+  "dataset": "data/eval/v1.jsonl",
+  "version": "1.0",
+  "k": 5,
+  "min_recall_at_5": 0.75,
+  "min_mrr_at_10": 0.70,
+  "max_cross_tenant_leaks": 0,
+  "max_acl_leaks": 0,
+  "max_invalid_citations": 0
+}

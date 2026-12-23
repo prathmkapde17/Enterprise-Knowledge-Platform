@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend-and-security:
+    name: Backend Lint, Typecheck, Security & Eval Gate
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_dev_only_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://ekp_app:ekp_app_dev_password@127.0.0.1:5432/enterprise_knowledge
+      DATABASE_MIGRATION_URL: postgresql+asyncpg://ekp_migrator:ekp_migrator_dev_password@127.0.0.1:5432/enterprise_knowledge
+      EKP_TEST_DATABASE_URL: postgresql+asyncpg://ekp_app:ekp_app_dev_password@127.0.0.1:5432/enterprise_knowledge
+      EKP_TEST_MIGRATION_URL: postgresql+asyncpg://ekp_migrator:ekp_migrator_dev_password@127.0.0.1:5432/enterprise_knowledge
+      REDIS_URL: redis://127.0.0.1:6379/0
+      EMBEDDING_PROVIDER: hashing
+      EMBEDDING_DIMENSION: "384"
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen --all-groups
+
+      - name: Initialize DB roles and pgvector extension
+        run: |
+          PGPASSWORD=postgres_dev_only_password psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f deploy/docker/postgres-init.sql
+
+      - name: Run Alembic migrations (migration role)
+        run: uv run alembic upgrade head
+
+      - name: Lint and Typecheck
+        run: |
+          uv run ruff check app scripts/run_eval.py scripts/load_test_api.py scripts/smoke_test_deployment.py tests/unit tests/integration tests/security tests/evaluation
+          uv run mypy app
+
+      - name: Run Unit, Security, Integration & Eval Tests (fail on skip)
+        run: |
+          uv run pytest tests/unit tests/security tests/integration tests/evaluation -q -rs | tee /tmp/pytest_out.txt
+          if grep -q "SKIPPED" /tmp/pytest_out.txt; then
+            echo "Required tests were skipped!"
+            exit 1
+          fi
+
+      - name: Deterministic Holdout Evaluation Gate (offline)
+        run: |
+          uv run python scripts/run_eval.py --dataset data/eval/v1.jsonl --split holdout --abstain-threshold 0.25
+
+  frontend:
+    name: Frontend Typecheck, Unit Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test -- --run
+      - run: npm run build
+
+  container-build:
+    name: Multi-Stage Docker Build Check
+    runs-on: ubuntu-latest
+    needs: [backend-and-security, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t enterprise-knowledge-rag:${{ github.sha }} .
